@@ -1,10 +1,11 @@
-
 import requests
 
 from app.llm import generate_answer
 
 
 def test_llm_returns_successful_response(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     def mock_post(url, json, timeout):
         assert "localhost:11434/api/generate" in url
         assert json["model"] == "qwen2.5:3b"
@@ -16,7 +17,10 @@ def test_llm_returns_successful_response(monkeypatch):
 
             def json(self):
                 return {
-                    "response": "Artificial Intelligence enables machines to perform tasks."
+                    "response": (
+                        "Artificial Intelligence enables machines "
+                        "to perform tasks."
+                    )
                 }
 
         return MockResponse()
@@ -25,7 +29,7 @@ def test_llm_returns_successful_response(monkeypatch):
 
     answer = generate_answer(
         "What is Artificial Intelligence?",
-        "Artificial Intelligence enables machines to perform tasks."
+        "Artificial Intelligence enables machines to perform tasks.",
     )
 
     assert answer
@@ -33,6 +37,8 @@ def test_llm_returns_successful_response(monkeypatch):
 
 
 def test_llm_handles_empty_response(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     def mock_post(url, json, timeout):
         class MockResponse:
             def raise_for_status(self):
@@ -54,6 +60,8 @@ def test_llm_handles_empty_response(monkeypatch):
 
 
 def test_llm_handles_connection_error(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     def mock_post(url, json, timeout):
         raise requests.exceptions.ConnectionError(
             "Ollama is unavailable"
@@ -67,17 +75,21 @@ def test_llm_handles_connection_error(monkeypatch):
 
 
 def test_llm_handles_http_error(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     def mock_post(url, json, timeout):
         response = requests.Response()
         response.status_code = 500
 
         raise requests.exceptions.HTTPError(
             "Internal Server Error",
-            response=response
+            response=response,
         )
 
     monkeypatch.setattr(requests, "post", mock_post)
 
     answer = generate_answer("Explain AI", "Some context.")
 
-    assert answer.startswith("An error occurred while contacting Ollama:")
+    assert answer.startswith(
+        "An error occurred while contacting Ollama:"
+    )

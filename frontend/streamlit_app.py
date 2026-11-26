@@ -29,7 +29,7 @@ from app.rag_pipeline import run_rag
 
 
 
-from app.evidence_verifier import verify_answer
+
 
 from app.document_analysis import (
     clean_words,
@@ -1762,8 +1762,8 @@ if st.button(
                 st.markdown("### Answer")
                 answer_placeholder = st.empty()
 
-                answer = display_evidence_verification(answer, evidence)
-
+                # Evidence verification temporarily disabled.
+                # Answers and their original evidence citations remain available.
                 answer_placeholder.markdown(answer)
 
             except Exception as e:

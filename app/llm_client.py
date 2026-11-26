@@ -22,17 +22,19 @@ def generate_text(
     temperature=0,
     max_tokens=500,
     timeout=180,
+    model=None,
+    use_verifier_model=False,
 ):
     """
     Generate text using local Ollama or hosted OpenRouter.
     Reject empty or malformed model responses.
     """
 
-    provider = get_config("LLM_PROVIDER", "ollama").lower()
+    provider = get_config("LLM_PROVIDER", "openrouter").lower()
 
     if provider == "ollama":
         payload = {
-            "model": OLLAMA_MODEL,
+            "model": model or OLLAMA_MODEL,
             "prompt": prompt,
             "stream": False,
             "options": {
@@ -66,7 +68,14 @@ def generate_text(
             raise ValueError("OPENROUTER_API_KEY is not configured.")
 
         payload = {
-            "model": get_config("OPENROUTER_MODEL", "openrouter/free"),
+            "model": (
+                get_config(
+                    "OPENROUTER_VERIFIER_MODEL",
+                    get_config("OPENROUTER_MODEL", "openrouter/free"),
+                )
+                if use_verifier_model
+                else model or get_config("OPENROUTER_MODEL", "openrouter/free")
+            ),
             "messages": [{"role": "user", "content": prompt}],
             "temperature": temperature,
             "max_tokens": max_tokens,

@@ -1,4 +1,3 @@
-
 from app import cross_document_comparator
 
 
@@ -79,23 +78,14 @@ def test_detect_contradictions_accepts_conflicting_claims_from_two_documents(
         },
     ]
 
-    class MockResponse:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {
-                "response": (
-                    "The layer count differs: Document A reports "
-                    "seven layers [E1], while Document B reports "
-                    "five layers [E2]."
-                )
-            }
-
     monkeypatch.setattr(
-        cross_document_comparator.requests,
-        "post",
-        lambda *args, **kwargs: MockResponse(),
+        cross_document_comparator,
+        "generate_text",
+        lambda **kwargs: (
+            "The layer count differs: Document A reports "
+            "seven layers [E1], while Document B reports "
+            "five layers [E2]."
+        ),
     )
 
     result = cross_document_comparator.detect_contradictions(
@@ -130,9 +120,12 @@ def test_detect_contradictions_rejects_single_document_evidence():
 
     assert result == ""
 
+
 def test_detect_contradictions_rejects_claims_from_different_years(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -177,6 +170,8 @@ def test_detect_contradictions_rejects_claims_from_different_years(
 
 
 def test_detect_contradictions_rejects_invalid_citations(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -200,9 +195,7 @@ def test_detect_contradictions_rejects_invalid_citations(monkeypatch):
 
         def json(self):
             return {
-                "response": (
-                    "The documents conflict [E1] [E99]."
-                )
+                "response": "The documents conflict [E1] [E99]."
             }
 
     monkeypatch.setattr(
@@ -220,6 +213,8 @@ def test_detect_contradictions_rejects_invalid_citations(monkeypatch):
 
 
 def test_detect_contradictions_rejects_complementary_facts(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -259,9 +254,12 @@ def test_detect_contradictions_rejects_complementary_facts(monkeypatch):
 
     assert result == "No clear contradictions were identified."
 
+
 def test_generate_comparison_retries_when_one_sentence_is_uncited(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {"id": "E1", "text": "The OSI model has seven layers."},
         {"id": "E2", "text": "TCP/IP has four layers."},
@@ -299,6 +297,8 @@ def test_generate_comparison_retries_when_one_sentence_is_uncited(
 def test_generate_comparison_rejects_uncited_sentence_after_retry(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     responses = iter([
         "The OSI model has seven layers [E1]. Unsupported claim.",
         "The OSI model has seven layers [E1]. Still unsupported.",
@@ -325,9 +325,12 @@ def test_generate_comparison_rejects_uncited_sentence_after_retry(
 
     assert "sentence-level citations" in result
 
+
 def test_detect_contradictions_rejects_numbered_unsupported_findings(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -370,9 +373,10 @@ def test_detect_contradictions_rejects_numbered_unsupported_findings(
 
     assert result == ""
 
-def test_detect_contradictions_rejects_uncited_sentence(
-    monkeypatch,
-):
+
+def test_detect_contradictions_rejects_uncited_sentence(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -416,9 +420,12 @@ def test_detect_contradictions_rejects_uncited_sentence(
 
     assert result == ""
 
+
 def test_detect_contradictions_accepts_conflict_about_same_period(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",
@@ -463,9 +470,12 @@ def test_detect_contradictions_accepts_conflict_about_same_period(
     assert "[E1]" in result
     assert "[E2]" in result
 
+
 def test_detect_contradictions_accepts_same_census_period_with_different_publication_years(
     monkeypatch,
 ):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     evidence = [
         {
             "id": "E1",

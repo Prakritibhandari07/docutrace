@@ -1,4 +1,3 @@
-
 from app import evidence_verifier
 
 
@@ -25,7 +24,6 @@ def test_supported_claims_are_verified(monkeypatch):
         }
     ]
 
-    # Avoid requiring a running Ollama server for the third claim.
     monkeypatch.setattr(
         evidence_verifier,
         "llm_verify_claim",
@@ -40,6 +38,7 @@ def test_supported_claims_are_verified(monkeypatch):
     assert len(results) == 3
     assert all(result["status"] == "Supported" for result in results)
     assert all("E1" in result["evidence_ids"] for result in results)
+
 
 def test_verify_claim_preserves_llm_reason(monkeypatch):
     evidence = [
@@ -78,6 +77,7 @@ def test_verify_claim_preserves_llm_reason(monkeypatch):
     assert result["status"] == "Partially Supported"
     assert result["reason"] == expected_reason
 
+
 def test_explicit_channel_sharing_evidence_is_partially_supported(monkeypatch):
     evidence = [
         {
@@ -114,7 +114,10 @@ def test_explicit_channel_sharing_evidence_is_partially_supported(monkeypatch):
     assert result["status"] == "Partially Supported"
     assert "simultaneous usage" in result["reason"].lower()
 
+
 def test_ollama_connection_failure_returns_verification_error(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+
     def raise_connection_error(*args, **kwargs):
         raise evidence_verifier.requests.exceptions.ConnectionError(
             "Ollama is unavailable"

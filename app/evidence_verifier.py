@@ -241,12 +241,13 @@ Unsupported = the main assertion is not established.
         output = generate_text(
             prompt=prompt,
             temperature=0.0,
-            max_tokens=30,
+            max_tokens=200,
             timeout=120,
+            use_verifier_model=True,
         )
 
         output = str(output or "").strip()
-        print("[Verification Debug] Raw model response:", repr(output))
+        
 
         match = re.search(
             r"\b(Partially\s+Supported|Unsupported|Supported)\b",
