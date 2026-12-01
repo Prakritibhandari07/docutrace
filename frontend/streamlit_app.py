@@ -1768,76 +1768,14 @@ if st.button(
                 # Answers and their original evidence citations remain available.
                 answer_placeholder.markdown(answer)
 
-            except Exception as e:
-                st.error(f"An error occurred: {e}")
-
-                
-
-
-                # ------------------------------------------------
-
-
-
-                # Supporting evidence
-
-
-
-                # ------------------------------------------------
-
-
-
+                # Supporting evidence (verification stays disabled)
                 display_cited_evidence(
-
-
-
                     answer,
-
-
-
                     evidence
-
-
-
                 )
-
-
-
-                # ------------------------------------------------
-
-
-
-                # Evidence verification
-
-
-
-                # ------------------------------------------------
-
-
-
-                try:
-                    display_evidence_verification(
-                        answer,
-                        evidence
-                    )
-                except Exception:
-                    import traceback
-                    traceback.print_exc()
-                    st.error("Verification error. Check the PowerShell terminal.")
-
-
-
             except Exception as e:
-
-
-
                 st.error(
-
-
-
                     f"An error occurred: {e}"
-
-
-
                 )
 
 
