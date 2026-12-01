@@ -1754,6 +1754,8 @@ if st.button(
                     "Could not connect to Ollama:",
                     "The model took too long to respond.",
                     "An error occurred while contacting Ollama:",
+                    "The language model service is rate-limited",
+                    "The language model service rejected the request.",
                     "An unexpected error occurred:"
                 )):
                     st.error(answer)

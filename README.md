@@ -1,110 +1,81 @@
-# DocuTrace
+DocuTrace
+Search. Compare. Trace the Evidence.
+DocuTrace is an AI-powered document intelligence application that helps users search PDF documents, ask natural-language questions, and compare information across multiple documents using evidence-backed answers.
+Built with Python and Streamlit, DocuTrace uses Retrieval-Augmented Generation (RAG), ChromaDB vector search with MiniLM sentence embeddings. It supports local language model inference through Ollama and hosted inference through OpenRouter to generate answers grounded in document content, with supporting evidence and page-level citations.
+Key Features
+PDF Document Processing: Upload and process PDF documents for searchable content.
+Semantic Search: Retrieve relevant document passages using vector embeddings.
+AI-Powered Question Answering: Ask natural-language questions about selected documents.
+Evidence-Backed Responses: Display supporting passages and page-level citations alongside generated answers.
+Evidence Verification: Evaluate answer claims against retrieved document evidence.
+Multi-Document Comparison: Compare information across multiple documents using retrieved evidence.
+Document Library: Manage and reuse indexed documents.
+Live Demo: https://docutrace-8rsvw8fsbtcv4a4dldzzdz.streamlit.app/
+GitHub Repository: https://github.com/Prakritibhandari07/docutrace
+Technology Stack
+Technology	Purpose
+Python	Core application logic
+Streamlit	Interactive user interface
+ChromaDB	Vector database and semantic retrieval
+Chroma default embeddings (all-MiniLM-L6-v2, ONNX)	Text embeddings
+Ollama	Local language model inference
+PyPDF	PDF text extraction
+pytest	Automated testing
+OpenRouter	Hosted language model inference
 
-### Search. Compare. Trace the Evidence.
-
-**DocuTrace** is an AI-powered document intelligence application that helps users search PDF documents, ask natural-language questions, and compare information across multiple documents using evidence-backed answers.
-
-Built with Python and Streamlit, DocuTrace uses Retrieval-Augmented Generation (RAG), ChromaDB vector search, and Sentence Transformers. It supports local language model inference through Ollama and hosted inference through OpenRouter to generate answers grounded in document content, with supporting evidence and page-level citations.
-
-## Key Features
-
-- **PDF Document Processing:** Upload and process PDF documents for searchable content.
-- **Semantic Search:** Retrieve relevant document passages using vector embeddings.
-- **AI-Powered Question Answering:** Ask natural-language questions about selected documents.
-- **Evidence-Backed Responses:** Display supporting passages and page-level citations alongside generated answers.
-- **Evidence Verification:** Evaluate answer claims against retrieved document evidence.
-- **Multi-Document Comparison:** Compare information across multiple documents using retrieved evidence.
-- **Document Library:** Manage and reuse indexed documents.
-
-**Live Demo:** https://docutrace-8rsvw8fsbtcv4a4dldzzdz.streamlit.app/
-
-**GitHub Repository:** https://github.com/Prakritibhandari07/docutrace
-
-## Technology Stack
-
-| Technology | Purpose |
-|---|---|
-| Python | Core application logic |
-| Streamlit | Interactive user interface |
-| ChromaDB | Vector database and semantic retrieval |
-| Sentence Transformers | Text embeddings |
-| Ollama | Local language model inference |
-| PyPDF | PDF text extraction |
-| pytest | Automated testing |
-| OpenRouter | Hosted language model inference |
-
-
-## Installation and Setup
-
-### Prerequisites
-
-- Python 3.11
-- Git
-- [Ollama](https://ollama.com/)
-- A compatible local language model
-
-### 1. Clone the repository
-
+Installation and Setup
+Prerequisites
+Python 3.11
+Git
+Ollama
+A compatible local language model
+1. Clone the repository
 ```bash
 git clone https://github.com/Prakritibhandari07/docutrace.git
 cd docutrace
 ```
-
-### 2. Create a virtual environment
-
-**Windows PowerShell:**
-
+2. Create a virtual environment
+Windows PowerShell:
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
-
-### 3. Install dependencies
-
+3. Install dependencies
 ```powershell
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
-
-### 4. Start Ollama and download the model
-
+4. Start Ollama and download the model
 ```powershell
 ollama pull qwen2.5:3b
 ```
-
 Ensure Ollama is running before starting the application.
-
-### 5. Run DocuTrace
-
+5. Run DocuTrace
 ```powershell
 python -m streamlit run frontend/streamlit_app.py
 ```
-
 Open the local URL displayed in your terminal, usually:
-
 `http://localhost:8501`
-
-## Application Screenshots
-
-### Document Library
-
+Deploying to Streamlit Community Cloud
+Push this repository to GitHub.
+On share.streamlit.io, create a new app, select this repository, branch `main`, and set the main file to `frontend/streamlit_app.py`.
+Under Advanced settings → Python version, choose 3.11.
+Open Settings → Secrets and add the values from `.streamlit/secrets.toml.example`, using your own OpenRouter API key.
+Deploy. The first upload downloads the small embedding model, so it can take a minute.
+Notes about the hosted demo
+Hosted inference uses OpenRouter. Free models have rate limits, so if you see a rate-limit message, wait a moment and try again.
+Streamlit Community Cloud storage is temporary. Uploaded PDFs and the index reset when the app restarts, and all visitors share the same document library, so avoid uploading private documents.
+To run fully local instead, set `LLM_PROVIDER = "ollama"` and start Ollama as described above.
+Application Screenshots
+Document Library
 ![DocuTrace Document Library](screenshots/document-library.png)
-
-### Question Answering
-
+Question Answering
 ![DocuTrace Question Answering](screenshots/question-answering.png)
-
-### Supporting Evidence and Citations
-
+Supporting Evidence and Citations
 ![DocuTrace Supporting Evidence](screenshots/supporting-evidence.png)
-
-### Demo
-
+Demo
 ![DocuTrace Demo](screenshots/DocuTrace_demo.gif)
-
-## Architecture
-
+Architecture
 DocuTrace is a Streamlit-based document intelligence and retrieval-augmented generation (RAG) application. It supports PDF ingestion, evidence-grounded question answering, cross-document comparison, and document analysis.
-
 ```mermaid
 flowchart TD
     U["User"] --> UI["Streamlit Frontend"]
@@ -153,52 +124,36 @@ flowchart TD
     class ANSWER,DISPLAY,VERIFY,RESULT,COMPOUT output
 ```
 
-
-### Engineering Decisions
-
-- **Local LLM inference:** Runs Qwen 2.5 3B through Ollama.
-- **Persistent vector storage:** Uses ChromaDB to retain indexed document chunks.
-- **Deterministic citation matching:** Uses text similarity and keyword overlap to associate answer claims with potentially relevant evidence.
-- **Evidence verification:** Separately evaluates whether cited document passages support the corresponding answer claims.
-- **Context-aware retrieval:** Retrieves adjacent-page context to help resolve references spanning PDF pages.
-
-### Main components
-
-- **Frontend:** Streamlit interface for uploading documents, asking questions, viewing evidence, and accessing analysis features.
-- **Ingestion:** Extracts PDF pages, creates chunks, and stores indexed content in persistent ChromaDB storage.
-- **Retrieval:** Finds relevant document passages and filters evidence before answer generation.
-- **Answer generation:** Uses Ollama with Qwen 2.5 3B to generate answers from retrieved context.
-- **Citation handling:** Attaches citations through deterministic text-similarity and keyword-overlap matching.
-- **Evidence verification:** Checks the generated answer against retrieved evidence.
-- **Additional features:** Provides document intelligence analysis and cross-document comparison.
-
-## Running Tests
-
+Engineering Decisions
+Local LLM inference: Runs Qwen 2.5 3B through Ollama.
+Persistent vector storage: Uses ChromaDB to retain indexed document chunks.
+Deterministic citation matching: Uses text similarity and keyword overlap to associate answer claims with potentially relevant evidence.
+Evidence verification: Separately evaluates whether cited document passages support the corresponding answer claims.
+Context-aware retrieval: Retrieves adjacent-page context to help resolve references spanning PDF pages.
+Main components
+Frontend: Streamlit interface for uploading documents, asking questions, viewing evidence, and accessing analysis features.
+Ingestion: Extracts PDF pages, creates chunks, and stores indexed content in persistent ChromaDB storage.
+Retrieval: Finds relevant document passages and filters evidence before answer generation.
+Answer generation: Uses Ollama with Qwen 2.5 3B to generate answers from retrieved context.
+Citation handling: Attaches citations through deterministic text-similarity and keyword-overlap matching.
+Evidence verification: Checks the generated answer against retrieved evidence.
+Additional features: Provides document intelligence analysis and cross-document comparison.
+Running Tests
 Run the automated test suite from the project root:
-
 ```powershell
 python -m pytest app -q
 ```
-
-The current test suite has **75 passing tests and 2 skipped tests**.
-
-## Design Goals
-
+The current test suite has 75 passing tests and 2 skipped tests.
+Design Goals
 DocuTrace focuses on making document question answering more transparent and inspectable.
-
 Rather than presenting only a generated response, it provides supporting passages and citations so users can examine the source material behind an answer.
-
-## Future Improvements
-
-- Support for scanned PDFs through OCR.
-- Improved retrieval and ranking strategies.
-- More robust evaluation of generated answers.
-- Expanded document formats.
-- Deployment and accessibility improvements.
-
-## Author
-
-**Prakriti Bhandari**
-
-- GitHub: [Prakritibhandari07](https://github.com/Prakritibhandari07)
-- LinkedIn: [Prakriti Bhandari](https://www.linkedin.com/in/prakriti-bhandari-18pp)
+Future Improvements
+Support for scanned PDFs through OCR.
+Improved retrieval and ranking strategies.
+More robust evaluation of generated answers.
+Expanded document formats.
+Deployment and accessibility improvements.
+Author
+Prakriti Bhandari
+GitHub: Prakritibhandari07
+LinkedIn: Prakriti Bhandari

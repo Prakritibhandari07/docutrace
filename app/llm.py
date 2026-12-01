@@ -3,10 +3,20 @@ import re
 
 from app.llm_client import generate_text
 
+DANGLING_WORDS = {
+    "and", "or", "but", "because", "which", "where", "that",
+    "with", "from", "to", "in", "of", "the", "a", "an",
+}
+
+
 def clean_answer(answer):
     """
-    Remove incomplete final bullets/sentences caused by the model
-    stopping in the middle of generation.
+    Remove an incomplete final line caused by the model stopping
+    in the middle of generation.
+
+    A line is treated as incomplete only when it does not end with
+    sentence punctuation or a citation such as [E1], and either ends
+    on a dangling word (e.g. "and", "of") or is a very short bullet.
     """
 
     answer = answer.strip()
@@ -14,78 +24,34 @@ def clean_answer(answer):
     if not answer:
         return answer
 
-    # Split into lines
-    lines = answer.splitlines()
+    lines = [line.strip() for line in answer.splitlines() if line.strip()]
 
-    cleaned_lines = []
-
-    for line in lines:
-        line = line.strip()
-
-        if not line:
-            continue
-
-        cleaned_lines.append(line)
-
-    if not cleaned_lines:
+    if not lines:
         return answer
 
-    # Check the last line for an obviously incomplete ending.
-    last = cleaned_lines[-1]
+    last = lines[-1]
 
-    incomplete_endings = [
-        "networking re",
-        "networking res",
-        "networking reso",
-        "networking resour",
-        "networking resource",
-        "networking resources",
-        "the networking",
-        "the network",
-        "and",
-        "or",
-        "but",
-        "because",
-        "which",
-        "where",
-        "that",
-        "with",
-        "from",
-        "to",
-        "in",
-        "of",
-    ]
+    ends_cleanly = bool(re.search(r"[.!?\]\)]$", last))
 
-    lower_last = last.lower().rstrip(" .,;:")
+    if not ends_cleanly:
+        last_word = re.sub(r"[^a-z]", "", last.split()[-1].lower())
 
-    # Remove obviously incomplete final bullet
-    for ending in incomplete_endings:
-        if lower_last.endswith(ending):
-            cleaned_lines.pop()
-            break
+        if last_word in DANGLING_WORDS:
+            lines.pop()
+        elif last.startswith("-") and len(last.split()) <= 5:
+            lines.pop()
 
-    # Remove a final line that ends in a suspicious unfinished word.
-    if cleaned_lines:
-        last = cleaned_lines[-1].strip()
-
-        # If it starts as a bullet but has no reasonable ending,
-        # remove it only when it is very short.
-        if last.startswith("-") and len(last.split()) <= 5:
-            cleaned_lines.pop()
-
-    return "\n".join(cleaned_lines).strip()
+    return "\n".join(lines).strip()
 
 
 def generate_answer(query, context):
     """
-    Generate an evidence-backed answer using Ollama.
+    Generate an evidence-backed answer using the configured LLM provider.
     """
-    print("### UPDATED LLM PROMPT IS RUNNING ###")
-
     prompt = f"""
 
 
-You are Nepal Document AI, an evidence-based document question answering system.
+You are DocuTrace, an evidence-based document question answering system.
 
 Answer the user's question using ONLY the supplied evidence.
 
@@ -198,15 +164,6 @@ Write the answer now.
             timeout=180,
         )
 
-        print("\n========== LLM DEBUG ==========")
-        print("RAW ANSWER LENGTH:", len(raw_answer))
-        print("MODEL: shared LLM client")
-        print("QUESTION SENT TO LLM:", query)
-        print("PROMPT HAS TARGET RULE:", "better bandwidth usage through packets from multiple sources" in prompt)
-        print("RAW ANSWER:", repr(raw_answer))
-        print("RAW ANSWER END:", repr(raw_answer[-500:]))
-        print("==================================\n")
-
         answer = clean_answer(raw_answer)
 
         if not answer:
@@ -223,15 +180,27 @@ Write the answer now.
     
     
     except requests.exceptions.ConnectionError as error:
-        print("\n========== OLLAMA CONNECTION ERROR ==========")
-        print(repr(error))
-        print("=============================================\n")
         return f"Could not connect to Ollama: {error}"
 
 
 
     except requests.exceptions.RequestException as error:
-        print("OLLAMA REQUEST ERROR:", error)
+        status = getattr(getattr(error, "response", None), "status_code", None)
+
+        if status == 429:
+            return (
+                "The language model service is rate-limited right now. "
+                "Free OpenRouter models have usage limits, so please wait "
+                "a moment and try again."
+            )
+
+        if status in (401, 403):
+            return (
+                "The language model service rejected the request. "
+                "Check that OPENROUTER_API_KEY is set correctly in the "
+                "app's secrets."
+            )
+
         return f"An error occurred while contacting Ollama: {error}"
     
     except ValueError as error:
@@ -249,5 +218,4 @@ Write the answer now.
         return f"An unexpected error occurred: {error}"
 
     except Exception as error:
-        print("UNEXPECTED ERROR:", error)
         return f"An unexpected error occurred: {error}"    
