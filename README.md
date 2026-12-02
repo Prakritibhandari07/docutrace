@@ -10,7 +10,9 @@ Evidence-Backed Responses: Display supporting passages and page-level citations 
 Evidence Verification: Evaluate answer claims against retrieved document evidence.
 Multi-Document Comparison: Compare information across multiple documents using retrieved evidence.
 Document Library: Manage and reuse indexed documents.
+
 Live Demo: https://docutrace-8rsvw8fsbtcv4a4dldzzdz.streamlit.app/
+
 GitHub Repository: https://github.com/Prakritibhandari07/docutrace
 Technology Stack
 Technology	Purpose
