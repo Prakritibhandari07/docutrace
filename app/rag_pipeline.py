@@ -482,6 +482,9 @@ PASSAGE:
         )
 
     context = "\n".join(context_parts)
+    print("\n========== CONTEXT SENT TO LLM ==========")
+    print(context)
+    print("=========================================\n")
 
     # --------------------------------------------------
     # GENERATE ANSWER

@@ -146,3 +146,53 @@ def test_ollama_connection_failure_returns_verification_error(monkeypatch):
 
     assert result["status"] == "Verification Error"
     assert "Ollama is unavailable" in result["reason"]
+
+def test_uncited_sentence_does_not_inherit_paragraph_citation():
+    answer = (
+        "Packet switching divides messages into packets. [E1] "
+        "It always guarantees zero network congestion."
+    )
+
+    results = evidence_verifier.extract_claims(answer)
+
+    assert len(results) == 2
+
+    assert results[0]["evidence_ids"] == ["E1"]
+    assert results[1]["evidence_ids"] == []
+
+def test_mixed_citation_statuses_are_partially_supported(monkeypatch):
+    evidence = [
+        {"id": "E1", "text": "Evidence supporting the claim."},
+        {"id": "E2", "text": "Evidence unrelated to the claim."},
+    ]
+
+    def mock_verify(claim, evidence_items):
+        evidence_id = evidence_items[0]["id"]
+
+        if evidence_id == "E1":
+            return {
+                "status": "Supported",
+                "reason": "E1 supports the claim.",
+            }
+
+        return {
+            "status": "Unsupported",
+            "reason": "E2 does not support the claim.",
+        }
+
+    monkeypatch.setattr(
+        evidence_verifier,
+        "llm_verify_claim",
+        mock_verify,
+    )
+
+    result = evidence_verifier.verify_claim(
+        "The claim being checked.",
+        ["E1", "E2"],
+        evidence,
+    )
+
+    assert result["status"] == "Partially Supported"
+    assert result["evidence_ids"] == ["E1"]
+    assert result["citation_results"][0]["status"] == "Supported"
+    assert result["citation_results"][1]["status"] == "Unsupported"

@@ -1958,10 +1958,7 @@ if st.button("Compare Documents", key="run_document_comparison"):
                         reverse=True,
                     )
 
-                    matching_evidence = [
-                        item for item in matching_evidence
-                        if float(item.get("relevance") or 0) >= 0.5
-                    ][:3]
+                    matching_evidence = matching_evidence[:3]
 
                     st.markdown(f"#### 📄 {selected_name}")
 

@@ -2,7 +2,7 @@
 import requests
 
 from app.llm_client import generate_text
-
+from app.evidence_verifier import verify_answer
 from app.retriever import (
     retrieve_documents,
     extract_query_keywords,
@@ -20,6 +20,48 @@ from app.retriever import (
 
 
 
+
+
+def common_header_words(documents, min_count=3, min_words=4, max_words=40):
+    """Find a page header that starts several retrieved passages.
+
+    Returns the header as a list of words, or an empty list if there is none.
+    Not every passage has to start with it (some pages have no header).
+    """
+    # [fix] stable prefix
+    word_lists = [
+        str(item.get("text") or "").split()
+        for item in documents
+        if isinstance(item, dict)
+    ]
+    word_lists = [words for words in word_lists if words]
+
+    best = []
+    base_count = 0
+
+    for length in range(min_words, max_words + 1):
+        counts = {}
+        for words in word_lists:
+            if len(words) >= length:
+                key = tuple(words[:length])
+                counts[key] = counts.get(key, 0) + 1
+
+        if not counts:
+            break
+
+        key, count = max(counts.items(), key=lambda pair: pair[1])
+
+        if length == min_words:
+            if count < min_count:
+                break
+            base_count = count
+        elif count < base_count:
+            # Passages that carry the header no longer agree: the header ends.
+            break
+
+        best = list(key)
+
+    return best
 
 
 def retrieve_comparison_evidence(
@@ -48,7 +90,8 @@ def retrieve_comparison_evidence(
                 query=query,
                 document_id=document_id,
                 n_results=max(n_results, 12),
-                ) or []
+                apply_evidence_filter=False,
+            ) or []
 
             print(
                 f"[Comparison Debug] Requested document: {document_id!r}"
@@ -64,6 +107,7 @@ def retrieve_comparison_evidence(
 
 
 
+            header_words = common_header_words(retrieved_documents)
             candidates = []
             for doc in retrieved_documents:
                 if not isinstance(doc, dict):
@@ -73,80 +117,23 @@ def retrieve_comparison_evidence(
                 if not text:
                     continue
 
+                # [fix] majority header
+                # Skip passages that contain only a repeated page header or footer.
+                body_words = text.split()
+                if header_words and body_words[:len(header_words)] == header_words:
+                    body_words = body_words[len(header_words):]
 
-                text_lower = text.lower()
-                query_lower = query.lower()
-
-
-                # Filter passages for advantage questions.
-                asks_advantages = (
-                    "advantage" in query_lower or "benefit" in query_lower
-                )
-
-                if asks_advantages:
-                    has_advantage_heading = any(
-                        word in text_lower
-                        for word in ("advantages", "advantage", "benefits", "benefit")
-                    )
-
-                    is_packet_switching_context = (
-                        "packet switching" in text_lower
-                        and "message switching" not in text_lower
-                        and "disadvantages" not in text_lower
-                        and "disadvantage" not in text_lower
-                    )
-
-                    if not (has_advantage_heading or is_packet_switching_context):
-                        print(
-                            f"[Comparison Debug] Skipped irrelevant passage: "
-                            f"{document_id}, page {doc.get('page', 'Unknown')}"
-                        )
-                        continue
-
-                # Filter passages that focus on message switching.
-                is_message_switching_focused = (
-                    "message switching" in text_lower
-                    and (
-                        "messages of unlimited sizes" in text_lower
-                        or "illustrating message switching" in text_lower
-                        or "message switching network" in text_lower
-                    )
-                )
-
-                if is_message_switching_focused:
+                if len(" ".join(body_words)) < 40:
                     print(
-                        f"[Comparison Debug] Skipped message-switching passage: "
+                        f"[Comparison Debug] Skipped header-only passage: "
                         f"{document_id}, page {doc.get('page', 'Unknown')}"
                     )
                     continue
 
-                # Filter passages for disadvantage questions.
-                asks_disadvantages = (
-                    "disadvantage" in query_lower
-                    or "limitation" in query_lower
-                    or "drawback" in query_lower
-                )
 
-                if asks_disadvantages:
-                    has_disadvantage_heading = any(
-                        word in text_lower
-                        for word in (
-                            "disadvantages",
-                            "disadvantage",
-                            "limitations",
-                            "limitation",
-                            "drawbacks",
-                            "drawback",
-                        )
-                    )
+                text_lower = text.lower()
+                query_lower = query.lower()
 
-                    if not has_disadvantage_heading:
-                        print(
-                            f"[Comparison Debug] Skipped passage without "
-                            f"disadvantages: {document_id}, "
-                            f"page {doc.get('page', 'Unknown')}"
-                        )
-                        continue
 
                 overlap = keyword_overlap(query_keywords, text)
                 relevance = float(doc.get("relevance") or 0)
@@ -157,7 +144,7 @@ def retrieve_comparison_evidence(
                     f"keyword_overlap={overlap}"
                 )
 
-                if relevance >= 0.50 and overlap >= 2:
+                if relevance >= 0.25 and overlap >= 1:
                     candidates.append(doc)
                     print(
                         f"[Comparison Debug] ACCEPTED: {document_id}, "
@@ -228,21 +215,119 @@ def retrieve_comparison_evidence(
 # ============================================================
 
 def build_comparison_context(evidence):
-    """Format passages and their exact citation IDs for the model."""
+    """Format evidence clearly for accurate citations."""
+
     context_parts = []
+
     for item in evidence:
         context_parts.append(
-            f"EVIDENCE ID: [{item['id']}]\n"
-            f"DOCUMENT: {item['document']}\n"
-            f"PAGE: {item['page']}\n"
-            f"PASSAGE:\n{item['text']}"
-        )
-    return "\n\n".join(context_parts)
+            f"""
+[{item['id']}]
 
+Document: {item['document']}
+Page: {item['page']}
+
+Evidence passage:
+{item['text']}
+
+Citation instruction:
+Use [{item['id']}] only for claims directly
+supported by this passage.
+"""
+        )
+
+    return "\n\n".join(context_parts)
 
 # ============================================================
 # GENERATE AND VALIDATE COMPARISON
 # ============================================================
+
+
+def normalize_citation_format(text):
+    """Write citation groups the way the claim checker expects them.
+
+    "([E1], [E3])", "[E1], [E3]" and "[E1, E3]" all become "[E1] [E3]".
+    """
+    def tidy(match):
+        ids = list(dict.fromkeys(
+            item.upper() for item in re.findall(r"E\d+", match.group(0), re.IGNORECASE)
+        ))
+        leading = match.group(1) if match.lastindex and match.group(1) else ""
+        return leading + " ".join(f"[{item}]" for item in ids)
+
+    group = r"\[E\d+\](?:[ \t]*(?:,|;|and|&)?[ \t]*\[E\d+\])*"
+
+    # [E1, E3]  ->  [E1] [E3]
+    text = re.sub(
+        r"(\[)\s*E\d+(?:\s*[,;]\s*E\d+)+\s*\]",
+        lambda m: " ".join(
+            f"[{item.upper()}]" for item in re.findall(r"E\d+", m.group(0), re.IGNORECASE)
+        ),
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # ([E1], [E3])  or  [E1], [E3]  or  [E1][E3]  ->  [E1] [E3]
+    text = re.sub(
+        r"([ \t]*)(?:\([ \t]*" + group + r"[ \t]*\)|" + group + r")",
+        tidy,
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # No space between the last citation and the full stop.
+    return re.sub(r"(\[E\d+\])[ \t]+([.!?])", r"\1\2", text)
+
+
+def comparison_verification_notes(verification_results):
+    """Turn claim-verification results into a visible warning note.
+
+    Verification is advisory: the comparison is always shown, and any
+    claim that could not be fully verified is listed below it.
+    """
+    if not verification_results:
+        return (
+            "\n\n> Citation check unavailable: the claims could not be "
+            "checked automatically. Please read the cited evidence below."
+        )
+
+    unsupported = [
+        item for item in verification_results
+        if item.get("status") == "Unsupported"
+    ]
+    errors = [
+        item for item in verification_results
+        if item.get("status") == "Verification Error"
+    ]
+    partial = [
+        item for item in verification_results
+        if item.get("status") == "Partially Supported"
+    ]
+
+    notes = []
+
+    if unsupported:
+        notes.append(
+            "**Not supported by the cited evidence:**\n"
+            + "\n".join(f"- {item.get('claim', '').strip()}" for item in unsupported)
+        )
+
+    if partial:
+        notes.append(
+            "**Only partly supported (check the evidence):**\n"
+            + "\n".join(f"- {item.get('claim', '').strip()}" for item in partial)
+        )
+
+    if errors:
+        notes.append(
+            f"**{len(errors)} claim(s) could not be checked automatically.** "
+            "Please read the cited evidence."
+        )
+
+    if not notes:
+        return ""
+
+    return "\n\n> ⚠️ Verification notes\n\n" + "\n\n".join(notes)
 
 
 def generate_comparison(query: str, context: str, evidence=None):
@@ -266,13 +351,33 @@ def generate_comparison(query: str, context: str, evidence=None):
     )
 
     if asks_two_sentences:
-        format_rule = "Answer in exactly TWO concise sentences."
+        format_rule = """
+        Answer in exactly TWO sentences.
+        Use clear, concise academic language.
+        Put citations at the end of each sentence.
+        """
         num_predict = 1000
+
     elif asks_one_difference:
-        format_rule = "Give exactly ONE difference in one or two sentences."
+        format_rule = """
+        Explain exactly ONE difference.
+        Use one or two concise sentences.
+        Cite each factual sentence separately.
+        """
         num_predict = 1000
+
     else:
-        format_rule = "Give a concise answer with 2-4 key points."
+        format_rule = """
+        Format the answer using short paragraphs.
+
+        When comparing documents:
+        - Use clear topic sentences.
+        - Explain each comparison separately.
+        - Use bullet points only when they improve clarity.
+        - Cite every factual statement.
+        - Avoid repeating the same information.
+        - Do not add unnecessary introductions.
+        """
         num_predict = 1500
 
     prompt = f"""
@@ -282,13 +387,26 @@ Answer the user's question using ONLY the retrieved evidence.
 
 
 MANDATORY CITATION RULES:
-- Every factual sentence must end with one or more valid evidence citations.
-- Use the exact format [E1], [E2], and so on.
-- Cite only evidence IDs shown in the retrieved evidence.
-- Choose IDs whose passages directly support the sentence.
-- Never invent a citation or attach unrelated citations.
-- If evidence is insufficient, say so and cite the evidence supporting that limitation.
-- Do not add an introduction or conclusion.
+
+1. Every factual sentence MUST have a citation.
+2. Citations must appear immediately at the end
+   of the sentence.
+3. Use only the supplied evidence IDs.
+4. Each citation must directly support the
+   specific statement it follows.
+5. Do not cite a passage merely because it
+   discusses the same general topic.
+6. Do not combine unrelated facts into one
+   sentence with a shared citation.
+7. If two documents support different parts
+   of a comparison, cite each part separately.
+8. Never invent document names, page numbers,
+   statistics, definitions, or explanations.
+9. If evidence does not support a claim,
+   omit that claim.
+10. Do not cite evidence that contradicts
+    the statement being made.
+11. Never use a citation as decoration.
 
 Example:
 Packet switching divides a message into individually routed packets [E3].
@@ -317,17 +435,56 @@ Return the answer with citations included in the text.
         found = re.findall(r"\[(E\d+)\]", text)
         return [citation for citation in found if citation in valid_ids]
 
-    def every_sentence_has_valid_citation(text):
+    
+    def every_sentence_has_valid_citation(text, valid_ids):
+        if not text or not text.strip():
+            return False
+
+        # Protect periods in filenames before splitting sentences.
+        protected_text = re.sub(
+            r"(?i)\.(pdf|docx?|txt)\b",
+            "<FILE_EXT>",
+            text.strip()
+        )
+
+        protected_text = re.sub(
+            r"(?m)^\s*#{1,6}\s+.*$", "", protected_text
+        )
+
+        # [fix] headings ignored
+        protected_text = re.sub(
+            r"(?m)^\s*#{1,6}\s+.*$", "", protected_text
+        )
+
         sentences = [
-            sentence.strip()
-            for sentence in re.split(r"(?<=[.!?])\s+", text.strip())
+            sentence.strip().replace("<FILE_EXT>", ".")
+            for sentence in re.split(
+                r"(?<=[.!?])\s+",
+                protected_text
+            )
             if sentence.strip()
         ]
 
-        return bool(sentences) and all(
-            extract_valid_citations(sentence)
-            for sentence in sentences
-        )
+        if not sentences:
+            return False
+
+        for sentence in sentences:
+            citations = re.findall(
+                r"\[(E\d+)\]",
+                sentence,
+                re.IGNORECASE
+            )
+
+            if not citations:
+                return False
+
+            if any(
+                citation.upper() not in valid_ids
+                for citation in citations
+            ):
+                return False
+
+        return True
 
 
     try:
@@ -340,7 +497,7 @@ Return the answer with citations included in the text.
             )
 
         # If the model ignored citations, retry with a stricter instruction.
-        if not every_sentence_has_valid_citation(result):
+        if not every_sentence_has_valid_citation(result, valid_ids):
             retry_prompt = f"""
 Answer this question using only the evidence below:
 {query}
@@ -359,8 +516,10 @@ Output only the answer.
 """
             retry_result = call_ollama(retry_prompt, num_predict)
 
-            if retry_result and every_sentence_has_valid_citation(retry_result):
+            if retry_result and every_sentence_has_valid_citation(retry_result, valid_ids):
                 result = retry_result
+
+        result = normalize_citation_format(result)
 
         # Remove malformed or unknown citations, retaining valid ones.
         def validate_citation(match):
@@ -376,14 +535,54 @@ Output only the answer.
         result = re.sub(r"\n{3,}", "\n\n", result).strip()
 
         # Do not silently present a completely uncited answer as verified.
-        if not every_sentence_has_valid_citation(result):
-            return (
-                "The model generated an answer with missing or invalid "
-                "sentence-level citations. Please retry the question; "
-                "the retrieved evidence is still available below."
+        print("[Citation Debug] Answer:", repr(result), "Valid IDs:", sorted(valid_ids))
+        removal_note = ""
+        uncited_sentences = []
+        if not every_sentence_has_valid_citation(result, valid_ids):
+            guarded = re.sub(r"(?i)\.(pdf|docx?|txt)\b", "<FILE_EXT>", result)
+            guarded = re.sub(r"(?m)^\s*#{1,6}\s+.*$", "", guarded)
+            all_sentences = [
+                part.strip().replace("<FILE_EXT>", ".")
+                for part in re.split(r"(?<=[.!?])\s+", guarded)
+                if part.strip()
+            ]
+            uncited_sentences = [
+                part for part in all_sentences
+                if not re.search(r"\[(E\d+)\]", part)
+            ]
+
+            if not all_sentences or len(uncited_sentences) == len(all_sentences):
+                return (
+                    "The model generated an answer with missing or invalid "
+                    "sentence-level citations. Please retry the question; "
+                    "the retrieved evidence is still available below."
+                )
+
+            # Keep the answer, but list what is not backed by a citation.
+            removal_note = (
+                "\n\n> ⚠️ Sentences without a citation (not backed by the evidence):\n\n"
+                + "\n".join(f"- {part}" for part in uncited_sentences)
             )
 
-        return result
+        # Verification is advisory: always show the answer and attach notes
+        # for claims that are unsupported, partial, or could not be checked.
+        try:
+            verification_results = verify_answer(result, evidence)
+        except Exception as exc:
+            print("[Verification Debug] Error:", exc)
+            verification_results = []
+
+        print("[Verification Debug] Results:", verification_results)
+
+        notes_text = comparison_verification_notes(verification_results)
+
+        # Do not list the same sentences twice.
+        if removal_note and all(
+            part.rstrip(".!? ") in notes_text for part in uncited_sentences
+        ):
+            removal_note = ""
+
+        return result + notes_text + removal_note
 
     except requests.exceptions.RequestException as exc:
         return (

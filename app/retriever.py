@@ -259,9 +259,8 @@ def remove_duplicates(documents):
 # EVIDENCE FILTER
 # --------------------------------------------------
 
-
 def evidence_filter(documents):
-    """Keep passages with meaningful relevance and keyword overlap."""
+    """Filter passages using semantic and keyword relevance."""
 
     if not documents:
         print("[Evidence Debug] No documents received!")
@@ -272,11 +271,15 @@ def evidence_filter(documents):
     for document in documents:
         relevance = document.get("relevance", 0)
         overlap = document.get("keyword_overlap", 0)
+        phrase_overlap = document.get("phrase_overlap", 0)
 
         accepted = (
-            (relevance >= 0.50 and overlap >= 1)
-            or
-            (relevance >= 0.45 and overlap >= 3)
+            relevance >= 0.45
+            and overlap >= 2
+        ) or (
+            relevance >= 0.30
+            and overlap >= 2
+            and phrase_overlap >= 1
         )
 
         print(
@@ -284,6 +287,7 @@ def evidence_filter(documents):
             f"Page: {document.get('page')} | "
             f"Relevance: {relevance} | "
             f"Overlap: {overlap} | "
+            f"Phrase overlap: {phrase_overlap} | "
             f"Accepted: {accepted}"
         )
 
@@ -348,7 +352,8 @@ def retrieve_documents(
     query: str,
     document_id: str = None,
     document_ids: list = None,
-    n_results: int = 12
+    n_results: int = 12,
+    apply_evidence_filter: bool = True
 ):
     collection = get_collection()
 
@@ -457,10 +462,13 @@ def retrieve_documents(
 
     print("======================================\n")
 
-    return select_best_evidence(
-        all_documents,
-        max_documents=12
-    )
+    if apply_evidence_filter:
+        return select_best_evidence(
+            all_documents,
+            max_documents=12
+        )
+
+    return all_documents[:12]
 
     print("\n========== RETRIEVAL SCORES ==========")
     print("Query keywords:", query_keywords)

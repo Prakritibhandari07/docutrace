@@ -70,48 +70,39 @@ def extract_claims(answer: str):
 
     claims = []
 
-    # Split the answer into paragraphs.
-    paragraphs = re.split(r"\n\s*\n", answer.strip())
+    # Protect periods in PDF filenames.
+    protected_answer = re.sub(
+        r"(?i)\.pdf\b",
+        "<PDF_EXT>",
+        answer.strip()
+    )
+
+    paragraphs = re.split(r"\n\s*\n", protected_answer)
 
     sentence_pattern = re.compile(
-        r"([^.!?]+[.!?])\s*((?:\[\s*E\d+\s*\]\s*)*)",
+        r"(?P<claim>.*?)(?P<before>(?:\s*\[\s*E\d+\s*\])*)"
+        r"\s*(?P<end>[.!?])"
+        r"(?P<after>(?:\s*\[\s*E\d+\s*\])*)",
         re.IGNORECASE
     )
 
     for paragraph in paragraphs:
-        matches = list(sentence_pattern.finditer(paragraph))
+        for match in sentence_pattern.finditer(paragraph):
+            claim_text = match.group("claim").strip()
+            claim_text = claim_text.replace("<PDF_EXT>", ".pdf")
 
-        if not matches:
-            continue
-
-        # Find unique evidence IDs in this paragraph.
-        paragraph_ids = list(dict.fromkeys(
-            item.upper()
-            for item in re.findall(
-                r"\[\s*(E\d+)\s*\]",
-                paragraph,
-                re.IGNORECASE
+            citation_text = (
+                match.group("before") + " " + match.group("after")
             )
-        ))
-
-        # If the paragraph has exactly one citation,
-        # use it as a candidate for uncited sentences.
-        inherited_ids = paragraph_ids if len(paragraph_ids) == 1 else []
-
-        for match in matches:
-            claim_text = match.group(1).strip()
 
             evidence_ids = list(dict.fromkeys(
                 item.upper()
                 for item in re.findall(
                     r"\[\s*(E\d+)\s*\]",
-                    match.group(2),
+                    citation_text,
                     re.IGNORECASE
                 )
             ))
-
-            if not evidence_ids:
-                evidence_ids = inherited_ids.copy()
 
             if claim_text:
                 claims.append({
@@ -120,29 +111,6 @@ def extract_claims(answer: str):
                 })
 
     return claims
-
-# ============================================================
-# EVIDENCE LOOKUP
-# ============================================================
-
-def get_claim_evidence(evidence_ids, evidence):
-    """Return only evidence explicitly cited by a claim."""
-    evidence_lookup = {
-        item.get("id", "").upper(): item
-        for item in evidence
-        if item.get("id")
-    }
-
-
-    selected = []
-
-    for evidence_id in evidence_ids:
-        item = evidence_lookup.get(evidence_id.upper())
-
-        if item:
-            selected.append(item)
-
-    return selected
 
 
 # ============================================================
@@ -417,33 +385,38 @@ def verify_claim(claim, evidence_ids, evidence):
             "reason": reason,
         })
 
-    if supported_ids:
-        overall_status = "Supported"
-        overall_reason = next(
-            item["reason"]
-            for item in citation_results
-            if item["status"] == "Supported"
-        )
-    elif partial_ids:
-        overall_status = "Partially Supported"
-        overall_reason = next(
-            item["reason"]
-            for item in citation_results
-            if item["status"] == "Partially Supported"
-        )
-    elif error_ids:
+    statuses = [item["status"] for item in citation_results]
+
+    if "Verification Error" in statuses:
         overall_status = "Verification Error"
         overall_reason = next(
             item["reason"]
             for item in citation_results
             if item["status"] == "Verification Error"
         )
-    else:
-        overall_status = "Unsupported"
+
+    elif all(status == "Supported" for status in statuses):
+        overall_status = "Supported"
         overall_reason = (
-            "None of the cited passages independently supports this claim."
+            "All cited passages support this claim."
         )
 
+    elif all(status == "Unsupported" for status in statuses):
+        overall_status = "Unsupported"
+        overall_reason = (
+            "None of the cited passages supports this claim."
+        )
+
+    else:
+        overall_status = "Partially Supported"
+        overall_reason = next(
+            item["reason"]
+            for item in citation_results
+            if item["status"] in {
+                "Partially Supported",
+                "Unsupported",
+            }
+        )
     return {
         "status": overall_status,
         "reason": overall_reason,
@@ -474,3 +447,20 @@ def verify_answer(answer, evidence):
         verification_results.append(result)
 
     return verification_results
+
+def get_claim_evidence(evidence_ids, evidence):
+    """Return only evidence explicitly cited by a claim."""
+    evidence_lookup = {
+        item.get("id", "").upper(): item
+        for item in evidence
+        if item.get("id")
+    }
+
+    selected = []
+
+    for evidence_id in evidence_ids:
+        item = evidence_lookup.get(evidence_id.upper())
+        if item:
+            selected.append(item)
+
+    return selected

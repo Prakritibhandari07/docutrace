@@ -264,6 +264,28 @@ def test_generate_comparison_retries_when_one_sentence_is_uncited(
         {"id": "E1", "text": "The OSI model has seven layers."},
         {"id": "E2", "text": "TCP/IP has four layers."},
     ]
+    monkeypatch.setattr(
+        cross_document_comparator,
+        "verify_answer",
+        lambda answer, evidence: [
+            {
+                "claim": "The OSI model has seven layers.",
+                "status": "Supported",
+                "reason": "Mocked verification.",
+                "evidence_ids": ["E1"],
+                "partial_evidence_ids": [],
+                "citation_results": [],
+            },
+            {
+                "claim": "TCP/IP has four layers.",
+                "status": "Supported",
+                "reason": "Mocked verification.",
+                "evidence_ids": ["E2"],
+                "partial_evidence_ids": [],
+                "citation_results": [],
+            },
+        ],
+    )
 
     responses = iter([
         "The OSI model has seven layers [E1]. TCP/IP has four layers.",
@@ -323,7 +345,14 @@ def test_generate_comparison_rejects_uncited_sentence_after_retry(
         [{"id": "E1", "text": "The OSI model has seven layers."}],
     )
 
-    assert "sentence-level citations" in result
+    # Updated: the answer is kept, and the sentence without a citation is
+    # flagged by claim verification or by the uncited-sentence note.
+    assert "The OSI model has seven layers [E1]." in result
+    assert "Unsupported claim." in result
+    assert (
+        "Sentences without a citation" in result
+        or "Not supported by the cited evidence" in result
+    )
 
 
 def test_detect_contradictions_rejects_numbered_unsupported_findings(

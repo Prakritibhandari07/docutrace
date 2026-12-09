@@ -1,6 +1,9 @@
 import os
 import requests
 import streamlit as st
+from dotenv import load_dotenv
+
+load_dotenv()
 
 def get_config(name, default=None):
     value = os.getenv(name)
