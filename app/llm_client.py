@@ -17,6 +17,10 @@ def get_config(name, default=None):
         return default
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
+
+# Room for models that think before they answer (see generate_text).
+MIN_OPENROUTER_TOKENS = 2000
+RETRY_OPENROUTER_TOKENS = 6000
 OLLAMA_MODEL = "qwen2.5:3b"
 
 
@@ -70,51 +74,82 @@ def generate_text(
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY is not configured.")
 
-        payload = {
-            "model": (
-                get_config(
-                    "OPENROUTER_VERIFIER_MODEL",
-                    get_config("OPENROUTER_MODEL", "openrouter/free"),
-                )
-                if use_verifier_model
-                else model or get_config("OPENROUTER_MODEL", "openrouter/free")
-            ),
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-
-        response = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://docutrace.streamlit.app",
-                "X-Title": "DocuTrace",
-            },
-            json=payload,
-            timeout=timeout,
+        model_name = (
+            get_config(
+                "OPENROUTER_VERIFIER_MODEL",
+                get_config("OPENROUTER_MODEL", "openrouter/free"),
+            )
+            if use_verifier_model
+            else model or get_config("OPENROUTER_MODEL", "openrouter/free")
         )
-        response.raise_for_status()
 
-        data = response.json()
+        # Many free models "think" before they answer, and that hidden
+        # thinking counts against max_tokens. A small limit can be used up
+        # completely, leaving no room for the answer. So allow more room, and
+        # retry once with a much bigger limit if the answer still comes back empty.
+        budget = max(max_tokens, MIN_OPENROUTER_TOKENS)
+        finish_reason = None
 
-        try:
-            content = data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            raise ValueError(
-                f"OpenRouter returned an unexpected response: {data}"
+        for attempt in range(2):
+            payload = {
+                "model": model_name,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature,
+                "max_tokens": budget,
+            }
+
+            response = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://docutrace.streamlit.app",
+                    "X-Title": "DocuTrace",
+                },
+                json=payload,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+
+            data = response.json()
+
+            try:
+                choice = data["choices"][0]
+                content = choice["message"]["content"]
+                finish_reason = choice.get("finish_reason")
+            except (KeyError, IndexError, TypeError):
+                raise ValueError(
+                    f"OpenRouter returned an unexpected response: {data}"
+                )
+
+            output = str(content or "").strip()
+
+            if output:
+                return output
+
+            print(
+                "[LLM Debug] Empty answer from",
+                data.get("model", model_name),
+                "finish_reason:", finish_reason,
+                "max_tokens:", budget,
             )
 
-        output = str(content or "").strip()
+            if attempt == 0 and finish_reason == "length":
+                budget = max(budget * 3, RETRY_OPENROUTER_TOKENS)
+                continue
 
-        if not output:
-            raise ValueError(
-                f"OpenRouter returned empty message content. "
-                f"Response: {data}"
+            break
+
+        raise ValueError(
+            "OpenRouter returned an empty answer"
+            + (
+                " (the model ran out of output tokens while thinking)"
+                if finish_reason == "length"
+                else ""
             )
-
-        return output
+            + ". Please try again, or choose a different model in the "
+            "app settings."
+        )
 
     raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")
 
