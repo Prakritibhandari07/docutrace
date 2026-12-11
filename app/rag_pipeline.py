@@ -279,17 +279,7 @@ def attach_citations(answer, evidence):
             for citation in citations
             if citation in valid_ids
         ]
-        context_ids = [
-            item["id"]
-            for item in evidence
-            if item.get("context_for")
-            and any(
-                context_id in citations
-                for context_id in item["context_for"]
-            )
-        ]
-
-        citations = list(dict.fromkeys(citations + context_ids))
+        citations = list(dict.fromkeys(citations))
         if citations:
             citation_text = "".join(
                 f" [{citation}]"

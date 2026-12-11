@@ -115,7 +115,7 @@ def test_rag_keeps_relevant_evidence_without_topic_filter(monkeypatch):
     assert "message switching" in context
     assert len(evidence) == 2
 
-def test_previous_page_context_is_cited(monkeypatch):
+def test_previous_page_context_is_not_cited(monkeypatch):
     retrieved_documents = [
         {
             "source": "Switching.pdf",
@@ -164,7 +164,7 @@ def test_previous_page_context_is_cited(monkeypatch):
     assert evidence[0]["page"] == 8
     assert evidence[1]["page"] == 7
     assert "[E1]" in answer
-    assert "[E2]" in answer
+    assert "[E2]" not in answer
 
 def test_adjacent_context_does_not_duplicate_retrieved_evidence(monkeypatch):
     page_8_text = (
