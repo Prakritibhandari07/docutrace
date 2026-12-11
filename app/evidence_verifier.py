@@ -464,3 +464,75 @@ def get_claim_evidence(evidence_ids, evidence):
             selected.append(item)
 
     return selected
+
+
+# ============================================================
+# ONE-REQUEST VERIFICATION
+# ============================================================
+
+def verify_answer_in_one_call(answer, evidence):
+    """Check every claim with a single model request.
+
+    Free models allow only a limited number of requests, so checking
+    each claim and citation separately can use up the limit.
+    """
+    results = []
+    pending = {}
+    blocks = []
+
+    for data in extract_claims(answer):
+        claim = data["claim"]
+        cited = get_claim_evidence(data["evidence_ids"], evidence)
+
+        if not cited:
+            results.append({"claim": claim, "status": "Unsupported"})
+            continue
+
+        results.append({"claim": claim, "status": "Verification Error"})
+        number = len(results)
+        pending[number] = results[-1]
+        passages = "\n".join(
+            f"[{item.get('id')}] {item.get('text', '')}" for item in cited
+        )
+        blocks.append(f"CLAIM {number}: {claim}\nEVIDENCE:\n{passages}")
+
+    if not blocks:
+        return results
+
+    prompt = (
+        "You are a strict document evidence verifier.\n"
+        "Judge each claim using only the evidence listed under it.\n"
+        "Reply with one line per claim, as '<claim number>: <label>'.\n"
+        "Labels: Supported, Partially Supported, Unsupported.\n"
+        "No explanations.\n\n"
+        + "\n\n".join(blocks)
+    )
+
+    try:
+        output = generate_text(
+            prompt=prompt,
+            temperature=0.0,
+            max_tokens=1000,
+            timeout=120,
+            use_verifier_model=True,
+        )
+    except Exception as exc:
+        print("[Verification Debug] Error:", exc)
+        return results
+
+    labels = {
+        "supported": "Supported",
+        "partially supported": "Partially Supported",
+        "unsupported": "Unsupported",
+    }
+    pattern = (
+        r"(?im)^\W*(?:claim\s*)?(\d+)\W+"
+        r"(partially\s+supported|unsupported|supported)\b"
+    )
+
+    for number, label in re.findall(pattern, str(output or "")):
+        item = pending.get(int(number))
+        if item:
+            item["status"] = labels[" ".join(label.lower().split())]
+
+    return results

@@ -2,7 +2,7 @@
 import requests
 
 from app.llm_client import generate_text
-from app.evidence_verifier import verify_answer
+from app.evidence_verifier import verify_answer_in_one_call as verify_answer
 from app.retriever import (
     retrieve_documents,
     extract_query_keywords,
@@ -244,9 +244,10 @@ supported by this passage.
 
 
 def normalize_citation_format(text):
-    """Write citation groups the way the claim checker expects them.
+    """Write citations the way the claim checker expects them.
 
-    "([E1], [E3])", "[E1], [E3]" and "[E1, E3]" all become "[E1] [E3]".
+    - "([E1], [E3])", "[E1], [E3]" and "[E1, E3]" all become "[E1] [E3]".
+    - A sentence that ends with its citation but has no full stop gets one.
     """
     def tidy(match):
         ids = list(dict.fromkeys(
@@ -276,7 +277,74 @@ def normalize_citation_format(text):
     )
 
     # No space between the last citation and the full stop.
-    return re.sub(r"(\[E\d+\])[ \t]+([.!?])", r"\1\2", text)
+    text = re.sub(r"(\[E\d+\])[ \t]+([.!?])", r"\1\2", text)
+
+    # [fix] full stops
+    # The claim checker only finds sentences that end in . ! or ?, so a
+    # sentence that ends with its citation gets a full stop.
+    text = re.sub(r"(\[E\d+\])[ \t]*(?=\n|$)", r"\1.", text, flags=re.MULTILINE)
+    text = re.sub(r"(\[E\d+\])(?=[ \t]+[A-Z][a-z])", r"\1.", text)
+
+    return text
+
+
+def weak_support_note(answer, evidence, already_listed="", threshold=0.5, min_words=4):
+    """List cited sentences whose wording barely appears in the cited passages.
+
+    This needs no language model, so it still works when the claim checker is
+    unavailable. It is a warning, not proof: a paraphrase can also score low.
+    """
+    passages = {
+        str(item.get("id")): str(item.get("text") or "")
+        for item in evidence
+        if item.get("id")
+    }
+    filler = re.compile(
+        r"\b(both|while|whereas|however|similarly|likewise|contrast|overall|"
+        r"also|between|compare[sd]?|comparison|differences?|different|similar|"
+        r"unlike|documents?)\b",
+        re.IGNORECASE,
+    )
+
+    guarded = re.sub(r"(?i)\.(pdf|docx?|txt)\b", "<FILE_EXT>", answer)
+    guarded = re.sub(r"(?m)^\s*#{1,6}\s+.*$", "", guarded)
+
+    weak = []
+
+    for line in guarded.splitlines():
+        for part in re.split(r"(?<=[.!?])\s+|(?<=\])\s+(?=[A-Z])", line):
+            part = part.strip().replace("<FILE_EXT>", ".")
+            ids = re.findall(r"\[(E\d+)\]", part)
+
+            if not part or not ids:
+                continue
+
+            sentence = filler.sub(" ", re.sub(r"\[E\d+\]", "", part))
+            keywords = extract_query_keywords(sentence)
+
+            if len(keywords) < min_words:
+                continue
+
+            cited_text = " ".join(passages.get(i, "") for i in dict.fromkeys(ids))
+
+            if keyword_overlap(keywords, cited_text) / len(keywords) >= threshold:
+                continue
+
+            plain = re.sub(r"\s*\[E\d+\]", "", part).strip()
+
+            if plain.rstrip(".!? ") in already_listed:
+                continue
+
+            weak.append(plain)
+
+    if not weak:
+        return ""
+
+    return (
+        "\n\n> ⚠️ Low word overlap with the cited passages (please check the "
+        "evidence):\n\n"
+        + "\n".join(f"- {sentence}" for sentence in weak)
+    )
 
 
 def comparison_verification_notes(verification_results):
@@ -582,7 +650,11 @@ Output only the answer.
         ):
             removal_note = ""
 
-        return result + notes_text + removal_note
+        weak_note = weak_support_note(
+            result, evidence, notes_text + removal_note
+        )
+
+        return result + notes_text + weak_note + removal_note
 
     except requests.exceptions.RequestException as exc:
         return (

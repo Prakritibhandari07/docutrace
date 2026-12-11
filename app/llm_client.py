@@ -89,14 +89,24 @@ def generate_text(
         # retry once with a much bigger limit if the answer still comes back empty.
         budget = max(max_tokens, MIN_OPENROUTER_TOKENS)
         finish_reason = None
+        retried_for_length = False
 
-        for attempt in range(2):
+        # Ask thinking models to think briefly. Set OPENROUTER_REASONING_EFFORT
+        # to "off" to leave the model's own default.
+        effort = str(get_config("OPENROUTER_REASONING_EFFORT", "low") or "")
+        effort = effort.strip().lower()
+        use_reasoning = effort not in {"", "off", "none", "false", "0"}
+
+        for _ in range(4):
             payload = {
                 "model": model_name,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": temperature,
                 "max_tokens": budget,
             }
+
+            if use_reasoning:
+                payload["reasoning"] = {"effort": effort}
 
             response = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions",
@@ -109,6 +119,12 @@ def generate_text(
                 json=payload,
                 timeout=timeout,
             )
+
+            # Some models reject the reasoning setting: ask again without it.
+            if getattr(response, "status_code", 200) == 400 and use_reasoning:
+                use_reasoning = False
+                continue
+
             response.raise_for_status()
 
             data = response.json()
@@ -134,7 +150,8 @@ def generate_text(
                 "max_tokens:", budget,
             )
 
-            if attempt == 0 and finish_reason == "length":
+            if finish_reason == "length" and not retried_for_length:
+                retried_for_length = True
                 budget = max(budget * 3, RETRY_OPENROUTER_TOKENS)
                 continue
 

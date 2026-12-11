@@ -6,8 +6,9 @@ import app.llm_client as client
 
 
 class FakeResponse:
-    def __init__(self, data):
+    def __init__(self, data, status_code=200):
         self._data = data
+        self.status_code = status_code
 
     def raise_for_status(self):
         pass
@@ -32,6 +33,7 @@ def openrouter_settings(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openrouter")
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("OPENROUTER_MODEL", "test/model:free")
+    monkeypatch.delenv("OPENROUTER_REASONING_EFFORT", raising=False)
 
 
 def install(monkeypatch, responses):
@@ -60,6 +62,31 @@ def test_a_larger_requested_limit_is_kept(monkeypatch):
     client.generate_text("Hi", max_tokens=5000)
 
     assert calls[0]["max_tokens"] == 5000
+
+
+def test_models_are_asked_to_think_briefly_by_default(monkeypatch):
+    calls = install(monkeypatch, [reply("ok")])
+
+    client.generate_text("Hi")
+
+    assert calls[0]["reasoning"] == {"effort": "low"}
+
+
+def test_reasoning_setting_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_REASONING_EFFORT", "off")
+    calls = install(monkeypatch, [reply("ok")])
+
+    client.generate_text("Hi")
+
+    assert "reasoning" not in calls[0]
+
+
+def test_a_model_that_rejects_the_setting_is_asked_again_without_it(monkeypatch):
+    calls = install(monkeypatch, [FakeResponse({}, status_code=400), reply("ok")])
+
+    assert client.generate_text("Hi") == "ok"
+    assert "reasoning" in calls[0]
+    assert "reasoning" not in calls[1]
 
 
 def test_empty_answer_after_thinking_is_retried_with_a_bigger_limit(monkeypatch):
