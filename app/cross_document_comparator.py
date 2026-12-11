@@ -436,15 +436,11 @@ def generate_comparison(query: str, context: str, evidence=None):
 
     else:
         format_rule = """
-        Format the answer using short paragraphs.
-
-        When comparing documents:
-        - Use clear topic sentences.
-        - Explain each comparison separately.
-        - Use bullet points only when they improve clarity.
-        - Cite every factual statement.
-        - Avoid repeating the same information.
-        - Do not add unnecessary introductions.
+        Write a real comparison, not a list of facts. At most 6 sentences.
+        First state the main difference, citing evidence from each document.
+        Then describe each side in two or three plain sentences.
+        Mention a similarity only if the evidence clearly states it for both.
+        Never repeat a point. Cite every sentence and end it with a full stop.
         """
         num_predict = 1500
 
