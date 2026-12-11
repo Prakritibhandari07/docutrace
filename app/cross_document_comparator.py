@@ -429,8 +429,10 @@ def generate_comparison(query: str, context: str, evidence=None):
     elif asks_one_difference:
         format_rule = """
         Explain exactly ONE difference.
-        Use one or two concise sentences.
-        Cite each factual sentence separately.
+        Write one sentence starting with 'The main difference is that',
+        contrasting both subjects on the same point, such as what each one is.
+        Use the word 'whereas', cite both sides, and end with a full stop.
+        Do not add other facts or drop qualifiers such as 'to some extent'.
         """
         num_predict = 1000
 
